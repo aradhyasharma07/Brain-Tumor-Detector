@@ -6,8 +6,10 @@ __pycache__/
 *.pyc
 
 # PyTorch / model files
-backend/saved_models/
+backend/saved_models/*
+!backend/saved_models/resnet50_brain_tumor.pth
 *.pth
+!backend/saved_models/resnet50_brain_tumor.pth
 *.pt
 *.onnx
 
