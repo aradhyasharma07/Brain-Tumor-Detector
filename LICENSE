@@ -1,0 +1,40 @@
+MIT License
+
+Copyright (c) 2026 Aradhya Sharma
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+THIRD-PARTY NOTICES
+
+This MIT License applies to the NeuroScan AI source code only. The following
+components are governed by their own separate licenses and are NOT covered by
+this license:
+
+1. Pre-trained ResNet-50 weights distributed via torchvision
+   (ImageNet-pretrained; see PyTorch/torchvision license terms).
+
+2. Training dataset — Brain Tumor MRI images sourced from a public dataset
+   (probable source: Masoud Nickparvar, Kaggle, 2021). Dataset license terms
+   apply independently. See the README for attribution details.
+
+3. Illustrative reference images used in IEEE project documentation that were
+   sourced externally. Original source attribution should be verified before
+   reproduction.
