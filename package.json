@@ -1,0 +1,13 @@
+{
+  "name": "neuroscan-ai",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "concurrently --kill-others --names BACKEND,FRONTEND --prefix-colors cyan,green \"npm run backend\" \"npm run frontend\"",
+    "backend": "cd backend && set INFERENCE_ENGINE=onnx&& venv_onnx\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1",
+    "frontend": "npm --prefix frontend run dev"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

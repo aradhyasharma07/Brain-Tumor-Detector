@@ -1,0 +1,9 @@
+fastapi==0.141.1
+uvicorn==0.52.1
+python-multipart==0.0.32
+pydantic==2.13.4
+numpy==2.5.1
+opencv-python-headless==5.0.0.93
+pillow==12.3.0
+onnxruntime==1.32.0
+reportlab>=5.0.0

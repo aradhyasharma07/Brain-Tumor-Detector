@@ -1,17 +1,19 @@
 # Python
 backend/venv/
-backend/__pycache__/
-backend/**/*.pyc
+backend/venv_onnx/
 __pycache__/
 *.pyc
 
 # PyTorch / model files
 backend/saved_models/*
-!backend/saved_models/resnet50_brain_tumor.pth
 *.pth
-!backend/saved_models/resnet50_brain_tumor.pth
 *.pt
 *.onnx
+
+# Required ONNX deployment files
+!backend/saved_models/resnet50_brain_tumor.onnx
+!backend/saved_models/onnx_metadata.json
+!backend/saved_models/gradcam_weights.npz
 
 # Next.js
 frontend/node_modules/
@@ -39,3 +41,18 @@ Thumbs.db
 
 # Evaluation results
 backend/test_results.csv
+backend/onnx_comparison_results.csv
+
+# Temporary ONNX testing files
+/onnx_invalid_test.png
+/onnx_large_test.jpg
+/onnx_max_test.jpg
+/onnx_safe_test.jpg
+/onnx_test_report.pdf
+/backend/onnx_final_report.pdf
+
+# Unverified external Grad-CAM image
+/docs/images/gradcam_output.jpg
+
+# Root Node.js dependencies
+/node_modules/
