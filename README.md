@@ -4,6 +4,8 @@
 
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.13-EE4C2C.svg?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![ONNX Runtime](https://img.shields.io/badge/ONNX_Runtime-1.32-005CED.svg?logo=onnx&logoColor=white)](https://onnxruntime.ai/)
+[![Render](https://img.shields.io/badge/Deployment-Render-46E3B7.svg?logo=render&logoColor=white)](https://neuroscan-ai-jcze.onrender.com)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4-000000.svg?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -14,7 +16,22 @@
 
 NeuroScan AI is a full-stack deep learning system for automated multi-class classification and visual explainability of brain tumors from MRI scans, developed for academic and educational research. It uses transfer learning with a fine-tuned **ResNet-50** convolutional neural network to classify axial brain MRI scans into four categories: **Glioma**, **Meningioma**, **Pituitary Tumor**, and **No Tumor**.
 
+The deployed backend executes the trained ResNet-50 model using **ONNX Runtime on CPU**, without requiring PyTorch at inference time.
+
 The platform integrates a **4-layer MRI input validation and out-of-distribution (OOD) safeguard engine**, **Grad-CAM visual saliency heatmaps**, in-memory **PDF research report generation via ReportLab**, and a **tabbed radiology workstation dashboard** built with Next.js 16 and Tailwind CSS v4.
+
+---
+
+## Live Application
+
+| Service | Link |
+|---|---|
+| **Web application** | [Launch NeuroScan AI](https://neuroscan-ai-jcze.onrender.com) |
+| **Backend API** | [FastAPI server](https://neuroscan-backend-vr6q.onrender.com) |
+| **Interactive API documentation** | [Swagger UI](https://neuroscan-backend-vr6q.onrender.com/docs) |
+
+> [!NOTE]
+> Both services are hosted on Render Free. An idle instance may take 50 seconds or more to wake up. Use public research dataset samples only; do not upload identifiable patient data.
 
 ---
 
@@ -35,7 +52,7 @@ The platform integrates a **4-layer MRI input validation and out-of-distribution
 - [ResNet-50 Model Architecture](#resnet-50-model-architecture)
 - [Dataset & Training Methodology](#dataset--training-methodology)
 - [Model Evaluation & Results](#model-evaluation--results)
-- [Pre-Trained Model Download](#pre-trained-model-download)
+- [Model Artifacts](#model-artifacts)
 - [Project Directory Structure](#project-directory-structure)
 - [Installation & Quick Start](#installation--quick-start)
   - [Prerequisites](#prerequisites)
@@ -43,6 +60,7 @@ The platform integrates a **4-layer MRI input validation and out-of-distribution
   - [Frontend Setup](#frontend-setup)
   - [Environment Variables](#environment-variables)
 - [Running the Application](#running-the-application)
+- [Cloud Deployment](#cloud-deployment)
 - [Application Walkthrough](#application-walkthrough)
 - [API Documentation](#api-documentation)
 - [Testing & Troubleshooting](#testing--troubleshooting)
@@ -114,9 +132,9 @@ The model evaluates axial brain MRI slices and categorizes them into four classi
 
 ### 2. Multi-Stage MRI Input Validation & OOD Safeguards
 
-To reduce the risk of predictions on arbitrary images (photos, documents, synthetic noise, corrupt byte streams), the backend implements a **4-layer defense-in-depth validation engine** (`MriValidationService`) executed before every inference request:
+To reduce the risk of predictions on arbitrary images (photos, documents, synthetic noise, corrupt byte streams), the backend implements a **4-layer defense-in-depth validation engine** (`MriValidationService`) executed before and during inference:
 
-- **Layer 1 — Payload & Format Checks:** Verifies file size (≤ 10 MB), allowed extensions (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp`), PIL format headers, single-frame static image constraints (rejects animated GIFs/APNGs), minimum resolution (64 × 64 px), maximum resolution (4096 × 4096 px), and aspect ratio (0.33 ≤ AR ≤ 3.0).
+- **Layer 1 — Payload & Format Checks:** Verifies file size (≤ 10 MB), allowed extensions (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp`), PIL format headers, single-frame static image constraints (rejects animated GIFs/APNGs), minimum resolution (64 × 64 px), maximum resolution (1536 × 1536 px, checked before full pixel decoding), and aspect ratio (0.33 ≤ AR ≤ 3.0).
 - **Layer 2 — Visual & Photometric Domain Checks:**
   - *Color Saturation:* Mean saturation ≤ 0.12 (genuine brain MRIs are monochromatic grayscale acquisitions).
   - *Peripheral Dark Perimeter:* ≥ 60% of perimeter pixels represent the dark scanner framing (intensity < 0.28), mean border intensity ≤ 0.30.
@@ -131,17 +149,17 @@ Any validation failure immediately aborts execution and returns an informative *
 
 ### 3. Grad-CAM Explainability & Heatmap Visualization
 
-NeuroScan AI integrates **Gradient-weighted Class Activation Mapping (Grad-CAM)** (`GradCamService`) to improve model interpretability by producing visual explanations of deep neural predictions:
+NeuroScan AI integrates **Gradient-weighted Class Activation Mapping (Grad-CAM)** to improve model interpretability. The deployed `OnnxGradCamService` computes the class gradients analytically from the trained classification head, without an autograd runtime.
 
-- **Target Layer:** PyTorch forward and backward hooks are registered on the final Bottleneck residual block of ResNet-50 (`model.layer4[-1]`).
-- **Feature Computation:** Captures 2048 × 7 × 7 feature activation maps and backpropagates gradients with respect to the target predicted class score.
-- **Global Average Pooling (GAP):** Computes channel-wise importance weights $\alpha_k^c = \frac{1}{Z} \sum_i \sum_j \frac{\partial y^c}{\partial A_{ij}^k}$.
-- **ReLU Rectification:** Isolates features with positive correlation to the target class.
-- **Bilinear Upsampling & Color Blending:** Upsamples the normalized activation map to 224 × 224 px, applies OpenCV `COLORMAP_JET`, and alpha-blends (α = 0.45) the heatmap over the original grayscale MRI.
-- **Output:** Encodes the blended overlay as a Base64 JPEG data URI returned in the prediction response and rendered side-by-side with the original scan in the Explainability tab.
-- **Thread Safety:** Manages hooks with threading locks and ensures hook cleanup via `finally` blocks to prevent memory leaks across concurrent requests.
+- **Target Layer:** Final ResNet-50 residual block (`layer4[-1]`), exported as a 2048 × 7 × 7 activation tensor.
+- **Analytical Gradients:** The exported FC weights and 512-dimensional post-ReLU features determine the gradient of the selected class logit with respect to each activation channel.
+- **Channel Importance:** For spatial size $H \times W$, first-layer weights $W_1$, second-layer weights $W_2$, and post-ReLU features $h$, the channel weights are:
 
+$$\alpha^c = \frac{(W_{2,c} \odot \mathbf{1}_{h>0})W_1}{HW}$$
 
+- **Heatmap:** $L^c = \mathrm{ReLU}(\sum_k \alpha_k^c A^k)$, followed by min-max normalization and bilinear upsampling.
+- **Visualization:** OpenCV `COLORMAP_JET` and alpha blending (0.45) produce the overlay, encoded as a Base64 JPEG data URI.
+- **Optional PyTorch Research Backend:** The original autograd-based `GradCamService` remains available for research and comparison.
 
 > [!WARNING]
 > Grad-CAM heatmaps — whether illustrative or generated at runtime — highlight computational feature regions that influenced the model's classification decision. They are **not** medically validated tumor segmentation masks or confirmed histological tumor boundaries.
@@ -170,7 +188,7 @@ The Next.js frontend (`PredictionResult.tsx`) organizes results into three struc
   - Multi-class confidence distribution: four progress bars for Glioma, Meningioma, Pituitary, and No Tumor with "TOP SCORE" indicator.
   - Low-confidence amber alert if confidence < 70%.
 - **Tab 2 — Explainability (Grad-CAM):**
-  - Side-by-side comparison of original MRI and colorized Grad-CAM overlay generated at runtime by `GradCamService`.
+  - Side-by-side comparison of original MRI and colorized Grad-CAM overlay generated at runtime by the selected Grad-CAM service.
   - Colormap gradient legend (Baseline Blue → Salient Red).
   - Target layer annotation (`ResNet-50 layer4[-1]`).
   - Explainability notice: heatmaps reflect computational feature focus, not confirmed tumor boundaries.
@@ -200,11 +218,13 @@ $$\sigma(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{4} e^{z_j}}$$
 | Technology | Version | Purpose |
 |---|:---:|---|
 | **Python** | 3.12 | Core backend programming runtime |
-| **PyTorch** | 2.13.0 | Deep learning framework, tensor execution, autograd hooks |
+| **PyTorch** | 2.13.0 | Training, evaluation and optional research inference |
+| **ONNX Runtime** | 1.32.0 | CPU inference for the deployed model |
+| **ONNX** | Opset 18 | Portable FP32 model graph |
 | **Torchvision** | 0.28.0 | Pre-trained ResNet-50 weights and image transforms |
 | **FastAPI** | 0.141.1 | High-performance asynchronous REST API framework |
 | **Pydantic** | 2.13.4 (v2) | Strict data validation, request parsing, schema generation |
-| **Starlette** | 1.6.0 | ASGI routing, HTTP exceptions, streaming responses |
+| **Starlette** | Resolved dependency | ASGI routing, HTTP exceptions, streaming responses |
 | **Pillow (PIL)** | 12.3.0 | Image decoding, format checking, buffer manipulation |
 | **OpenCV (`opencv-python-headless`)** | 5.0.0.93 | Morphological contour analysis, Laplacian variance, JET colormap |
 | **ReportLab** | ≥ 5.0.0 | In-memory research PDF document generation |
@@ -222,7 +242,7 @@ $$\sigma(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{4} e^{z_j}}$$
 | **TypeScript** | 5.x | Strict type safety across client payloads and state models |
 
 > [!NOTE]
-> The backend uses `opencv-python-headless` (not `opencv-python`) to avoid display/GUI dependencies in a server environment. This is reflected in `backend/requirements.txt`.
+> The backend uses `opencv-python-headless` (not `opencv-python`) to avoid display/GUI dependencies in a server environment. This is reflected in `backend/requirements-onnx.txt` and the research dependencies in `backend/requirements.txt`.
 
 ---
 
@@ -232,7 +252,9 @@ $$\sigma(z)_i = \frac{e^{z_i}}{\sum_{j=1}^{4} e^{z_j}}$$
 
 <img src="docs/images/system_architecture.jpg" alt="NeuroScan AI system architecture diagram showing the data flow from User through Next.js Frontend, FastAPI Backend with validation and preprocessing, Fine-Tuned ResNet-50 model, Classification and Grad-CAM outputs, API Response, Next.js Results Dashboard, and PDF Report Generation" width="420">
 
-*High-level system architecture. The user uploads a brain MRI image through the Next.js frontend. The FastAPI backend validates the image, resizes it to 224 × 224, runs fine-tuned ResNet-50 inference, generates a Grad-CAM heatmap, and returns a structured JSON response. Results are displayed in the Next.js dashboard and optionally exported as a PDF report.*
+*High-level system architecture. The user uploads a brain MRI image through the Next.js frontend. The FastAPI backend validates the image, resizes it to 224 × 224, runs fine-tuned ResNet-50 inference through ONNX Runtime, generates a Grad-CAM heatmap, and returns a structured JSON response. Results are displayed in the Next.js dashboard and optionally exported as a PDF report.*
+
+*The existing architecture illustration describes the logical model flow; the runtime-specific implementation is detailed below.*
 
 ### Detailed Validation & Inference Pipeline
 
@@ -243,20 +265,21 @@ flowchart TD
     A["User / Web Browser"] -->|"Upload MRI (.jpg .png etc.)"| B["Next.js Frontend\n(Drag-and-Drop / Preview)"]
     B -->|"POST /api/v1/predict\nmultipart/form-data"| C["FastAPI Inference Server\n(Uvicorn ASGI)"]
 
-    C --> L1["Layer 1: Payload & Format Checks\n• File size ≤ 10 MB\n• Allowed extensions & PIL format\n• Resolution [64–4096 px]\n• Aspect ratio [0.33–3.0]\n• Single-frame static image"]
+    C --> L1["Layer 1: Payload & Format Checks\n• File size ≤ 10 MB\n• Allowed extensions & PIL format\n• Resolution [64–1536 px]\n• Aspect ratio [0.33–3.0]\n• Single-frame static image"]
     L1 --> L2["Layer 2: Visual & Photometric Checks\n• Mean saturation ≤ 0.12\n• Dark perimeter fraction ≥ 60%\n• Center mean intensity [0.05–0.85]\n• Center contrast std ≥ 0.04"]
     L2 --> L3["Layer 3: Morphological Verification\n• Laplacian variance ≤ 4000\n• Cranial contour area ≥ 10%\n• Centroid position [0.25–0.75]"]
-    L3 --> L4["Layer 4: Deep Feature OOD Screening\n• Feature norm ≤ 3500\n• Max logit ≤ 500"]
+    L3 --> M["RGB resize 224 × 224 + normalization\nONNX Runtime CPU inference"]
+    M --> L4["Layer 4: Deep Feature OOD Screening\n• Feature norm ≤ 3500\n• Max logit ≤ 500"]
 
     L1 -->|"Fail → HTTP 400"| ERR["Error Response\n(HTTP 400 Bad Request)"]
     L2 -->|"Fail → HTTP 400"| ERR
     L3 -->|"Fail → HTTP 400"| ERR
     L4 -->|"Fail → HTTP 400"| ERR
 
-    L4 -->|"Validation Passed"| M["Fine-Tuned ResNet-50\n(Frozen Layers 1–3 + Fine-Tuned Layer 4)"]
+    L4 -->|"Validation Passed"| V["Validated logits, features and optional activations"]
 
-    M --> P["Softmax Probabilities\n• 4-class distribution\n• Top predicted class\n• Confidence score"]
-    M --> G["Grad-CAM Service\n• Hooks into layer4[-1]\n• GAP of gradients → weights\n• ReLU + bilinear upsample\n• JET colormap α-blend (0.45)"]
+    V --> P["Softmax Probabilities\n• 4-class distribution\n• Top predicted class\n• Confidence score"]
+    V --> G["Grad-CAM Service\n• Analytical gradients from FC weights\n• Channel importance weights\n• ReLU + bilinear upsample\n• JET colormap α-blend (0.45)"]
 
     P --> R["API JSON Response\n(PredictionResponse)"]
     G --> R
@@ -303,7 +326,7 @@ Input Image [224 × 224 × 3] (RGB, ImageNet-normalized)
   → Output: 1024 × 14 × 14
         │
         ▼
-[ Layer 4 — 3 Bottleneck Residual Blocks ]  ◄── FINE-TUNED  [Grad-CAM Hook: layer4[-1]]
+[ Layer 4 — 3 Bottleneck Residual Blocks ]  ◄── FINE-TUNED  [Grad-CAM Target: layer4[-1]]
   → Output: 2048 × 7 × 7
         │
         ▼
@@ -457,6 +480,33 @@ No Tumor   │        0           8          0       392  │   400
 Total      │      344         435        403       418  │  1,600
 ```
 
+### ONNX Runtime Verification
+
+| Metric | Result |
+|---|---:|
+| Test images compared | 1,600 |
+| Matching predicted classes (PyTorch / ONNX) | 1,600 / 1,600 |
+| ONNX raw test accuracy | 95.06% |
+| Matching validation acceptance decisions | 1,600 / 1,600 |
+| Accepted images after visual and deep-feature checks | 1,506 |
+| Accuracy among accepted images | 95.09% |
+| Maximum confidence difference | 0.0128 percentage points |
+| Strict numerical tolerance passes | 1,549 / 1,600 |
+| Grad-CAM comparison samples passing | 20 / 20 |
+
+The full dataset comparison used the default ONNX Runtime session configuration; the memory-optimized deployment settings were separately smoke-tested. Matching predicted classes does not imply bitwise identical floating-point outputs. Acceptance testing covered visual and deep-feature checks, not all upload constraints.
+
+### Local Runtime Measurements
+
+| Measurement | Result |
+|---|---:|
+| Sequential Grad-CAM-enabled requests | 20 / 20 HTTP 200 |
+| Process working set after requests | Approximately 199–203 MiB |
+| Peak working set | Approximately 304 MiB |
+| Mean warm API response time (5 requests) | Approximately 148 ms |
+
+These measurements were taken locally on Windows during ONNX testing, not on Render. Cloud latency, memory accounting and concurrent throughput may differ.
+
 ### Discussion of Results
 
 **Glioma (85.00% recall)** is the lowest-performing class: 60 out of 400 Glioma test images are misclassified — 36 predicted as Meningioma, 1 as Pituitary Tumor, and 23 as No Tumor. Glioma has very high precision (0.9884), indicating that when the model predicts Glioma, it is almost always correct — however, it misses a meaningful fraction of actual Glioma cases. The precise cause (e.g., visual overlap between low-grade glioma and normal tissue, intra-class variability, acquisition-dependent contrast) has not been investigated through ablation studies.
@@ -468,29 +518,23 @@ Total      │      344         435        403       418  │  1,600
 
 ---
 
-## Pre-Trained Model Download
+## Model Artifacts
 
-The fine-tuned PyTorch checkpoint is distributed separately due to its file size (~226 MB).
+The default deployment uses the following files included in the Git repository:
 
-> [!IMPORTANT]
-> **Checkpoint Version Notice:** The GitHub v1.0 release description may reference a lower baseline accuracy (~83%). That figure corresponds to `resnet50_brain_tumor_v1.pth` — an earlier intermediate checkpoint retained locally for reference. The main checkpoint file `resnet50_brain_tumor.pth` is the **final fine-tuned model** reported at **95.06% test accuracy**. The downloadable release checkpoint has not been independently verified to be bit-for-bit identical to the locally evaluated checkpoint; confirm the file hash if reproducibility is critical. A revised GitHub release with clearer versioning is recommended.
+| Artifact | Purpose | Size |
+|---|---|---:|
+| `backend/saved_models/resnet50_brain_tumor.onnx` | FP32 ResNet-50 graph (opset 18) | 93.82 MiB |
+| `backend/saved_models/onnx_metadata.json` | Model metadata and class mappings | Small JSON |
+| `backend/saved_models/gradcam_weights.npz` | Classification head weights for analytical Grad-CAM | 3.68 MiB |
 
-**Download Link:**
-[resnet50_brain_tumor.pth — GitHub Release v1.0](https://github.com/aradhyasharma07/Brain-Tumor-Detector/releases/download/v1.0/resnet50_brain_tumor.pth)
+No separate checkpoint download is needed for ONNX inference. The graph exports four logits, 512 post-ReLU features and 2048 × 7 × 7 spatial activations. The CPU session uses one intra-op and one inter-op thread, sequential execution, and disabled CPU memory arena and memory pattern allocation.
 
-**Checkpoint Placement:**
+### Optional PyTorch Research Checkpoint
 
-```text
-backend/
-└── saved_models/
-    └── resnet50_brain_tumor.pth    ← Place downloaded checkpoint here
-```
+The locally evaluated `.pth` checkpoint contains training metadata and optimizer state and is not required for deployment. The [older GitHub release](https://github.com/aradhyasharma07/Brain-Tumor-Detector/releases/tag/v1.0) has not been verified to match the final evaluated checkpoint; do not assume its accuracy is 95.06%.
 
-> Because binary `.pth` weights exceed Git's standard file size thresholds, `backend/saved_models/` is excluded via `.gitignore`.
->
-> **For offline academic submission (ZIP archive):** Explicitly copy `resnet50_brain_tumor.pth` into `backend/saved_models/` before archiving.
->
-> **For Git clones:** Anyone cloning this repository must manually download the checkpoint and place it at `backend/saved_models/resnet50_brain_tumor.pth` before starting the backend server.
+For training, export or PyTorch comparison, place the verified checkpoint at `backend/saved_models/resnet50_brain_tumor.pth`.
 
 ---
 
@@ -510,8 +554,9 @@ Brain-Tumor-Detector/
 │   │   ├── __init__.py
 │   │   └── resnet_model.py             # ResNet-50 architecture builder and parameter utilities
 │   ├── saved_models/
-│   │   ├── resnet50_brain_tumor.pth    # Final model weights (Epoch 19, 97.77% val acc, ~226 MB)
-│   │   └── resnet50_brain_tumor_v1.pth # Earlier baseline checkpoint (~83% accuracy, retained for reference)
+│   │   ├── resnet50_brain_tumor.onnx   # Deployed FP32 model
+│   │   ├── onnx_metadata.json          # Model metadata
+│   │   └── gradcam_weights.npz         # Analytical Grad-CAM weights
 │   ├── schemas/
 │   │   ├── __init__.py
 │   │   └── prediction_schema.py        # Pydantic v2 response schemas
@@ -519,6 +564,8 @@ Brain-Tumor-Detector/
 │   │   ├── __init__.py
 │   │   ├── gradcam_service.py          # Grad-CAM generator targeting ResNet-50 layer4[-1]
 │   │   ├── inference_service.py        # Checkpoint loader, transform pipeline, OOD check, predict
+│   │   ├── onnx_inference_service.py   # Lightweight CPU inference
+│   │   ├── onnx_gradcam_service.py     # Analytical Grad-CAM
 │   │   ├── pdf_service.py              # ReportLab in-memory PDF report generator
 │   │   ├── training_service.py         # Training loop, LR scheduling, checkpoint saving
 │   │   └── validation_service.py       # 4-layer MRI validation & OOD detection engine
@@ -527,9 +574,12 @@ Brain-Tumor-Detector/
 │   │   └── dataset_utils.py            # PyTorch Dataset, augmentation transforms, DataLoader splits
 │   ├── evaluate.py                     # Batch evaluation on the 1,600-image held-out test split
 │   ├── evaluate_model.py               # Per-image inference script with CSV export
+│   ├── export_onnx.py                  # Export trained model and head weights
+│   ├── compare_onnx.py                 # Numerical and classification comparison
+│   ├── compare_gradcam.py              # Heatmap equivalence comparison
+│   ├── requirements-onnx.txt           # Deployment dependencies
 │   ├── requirements.txt                # Python backend dependencies
 │   ├── test_features.py                # Feature tests: class scores, Grad-CAM, PDF reports
-│   ├── test_results.csv                # Per-image evaluation records
 │   ├── test_validation.py              # 23-test suite for MRI validation & OOD safeguards
 │   ├── train.py                        # CLI entry point for model training
 │   ├── verify_api.py                   # Automated smoke tests for FastAPI endpoints
@@ -563,6 +613,7 @@ Brain-Tumor-Detector/
 │       ├── resnet50_architecture.png   # ResNet-50 transfer learning architecture diagram
 │       ├── mri_class_samples.jpg       # Representative MRI samples (all 4 classes)
 │
+├── package.json                        # Unified project startup
 ├── LICENSE                             # MIT License — Copyright (c) 2026 Aradhya Sharma
 └── README.md
 ```
@@ -575,12 +626,12 @@ Brain-Tumor-Detector/
 
 | Requirement | Version | Notes |
 |---|---|---|
-| **Python** | 3.10 – 3.12 | Tested on Python 3.12.x |
+| **Python** | 3.12 | Tested on Python 3.12.x |
 | **Node.js** | ≥ 20.9.0 | Next.js 16 requires Node.js 20.9.0 or later; tested on Node.js 20.x |
 | **Git** | Any recent version | — |
 | **pip** | Bundled with Python | — |
 
-A CUDA-capable GPU is **optional**. The application runs on CPU automatically if no CUDA device is detected.
+The deployed ONNX backend runs on CPU; no GPU or PyTorch installation is required.
 
 ---
 
@@ -602,40 +653,36 @@ cd backend
 **Step 3 — Create a Python virtual environment:**
 
 ```bash
-python -m venv venv
+python -m venv venv_onnx
 ```
 
 **Step 4 — Activate the virtual environment:**
 
 - **Windows (PowerShell):**
   ```powershell
-  .\venv\Scripts\Activate.ps1
+  .\venv_onnx\Scripts\Activate.ps1
   ```
   > If script execution is restricted, run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` first.
 
 - **Windows (Command Prompt):**
   ```cmd
-  .\venv\Scripts\activate.bat
+  .\venv_onnx\Scripts\activate.bat
   ```
 
 - **macOS / Linux:**
   ```bash
-  source venv/bin/activate
+  source venv_onnx/bin/activate
   ```
 
 **Step 5 — Install Python dependencies:**
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-onnx.txt
 ```
 
-**Step 6 — Download and place the model checkpoint:**
+**Step 6 — Verify model artifacts:**
 
-Download [`resnet50_brain_tumor.pth`](https://github.com/aradhyasharma07/Brain-Tumor-Detector/releases/download/v1.0/resnet50_brain_tumor.pth) and place it at the following path relative to the repository root (or `saved_models/resnet50_brain_tumor.pth` from the current backend directory):
-
-```
-backend/saved_models/resnet50_brain_tumor.pth
-```
+Ensure the three ONNX artifacts listed in [Model Artifacts](#model-artifacts) are present in `backend/saved_models/`. No manual download is required for a complete clone.
 
 ---
 
@@ -670,12 +717,31 @@ NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
 
 ## Running the Application
 
+### Unified Startup
+
+After installing the backend and frontend dependencies, run from the repository root:
+
+```bash
+npm start
+```
+
+This is the project's unified local startup command. Alternatively, start the two services manually as described below.
+
 ### Start the FastAPI Backend
 
 From the activated backend terminal (inside `backend/`):
 
+**Windows PowerShell:**
+
+```powershell
+$env:INFERENCE_ENGINE="onnx"
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+**Linux / macOS:**
+
 ```bash
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+INFERENCE_ENGINE=onnx uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 | URL | Purpose |
@@ -698,13 +764,43 @@ npm run dev
 
 ---
 
+## Cloud Deployment
+
+Both frontend and backend are deployed on Render Free as separate services.
+
+### Backend Configuration
+
+| Setting | Value |
+|---|---|
+| Root directory | `backend` |
+| Build command | `pip install -r requirements-onnx.txt` |
+| Start command | `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1` |
+| Environment variable | `INFERENCE_ENGINE=onnx` |
+| Python runtime | Python 3.12 |
+
+### Frontend Configuration
+
+Use `frontend` as the application root and set the public backend URL at build time:
+
+```env
+NEXT_PUBLIC_API_URL=https://neuroscan-backend-vr6q.onrender.com
+```
+
+The Next.js production build uses `npm run build` and is served using `npm start` from the frontend directory.
+
+### Deployment Verification
+
+The hosted backend returned HTTP 200 for MRI prediction with Grad-CAM enabled. The hosted frontend successfully displayed classification results, and Grad-CAM visualization and PDF download were confirmed through manual testing. Exact cloud memory consumption and concurrent-load capacity have not been measured.
+
+---
+
 ## Application Walkthrough
 
 1. **Access the Workstation:** Navigate to `http://localhost:3000`. Verify the green API status indicator (`API STATUS: ONLINE`) in the top header.
 
 2. **Upload an MRI Scan:** Drag an axial brain MRI image (`.jpg`, `.jpeg`, `.png`, `.bmp`, `.webp`) onto the upload zone, or click to browse. A client-side preview with scanline animations is displayed immediately.
 
-3. **Trigger Analysis:** Click **"Analyze Scan"**. The image is submitted to `POST /api/v1/predict`, where it passes through the 4-layer validation pipeline before ResNet-50 inference and Grad-CAM generation.
+3. **Trigger Analysis:** Click **"Analyze Scan"**. The image is submitted to `POST /api/v1/predict`, where file and visual checks precede ONNX inference, followed by deep-feature screening and Grad-CAM generation.
 
 4. **Explore Results:**
    - **Overview Tab:** Primary classification verdict, confidence percentage, input scan preview, and four-class probability progress bars.
@@ -776,7 +872,7 @@ The `class_scores` array is always returned in canonical order: **Glioma → Men
 
 ### Automated Test Suites
 
-Run the commands below from the repository root with the backend virtual environment activated. Start the backend first for tests that call the live API. Expected counts are documented project expectations, not a new test run.
+The following original research tests require the PyTorch research environment and, where applicable, the verified checkpoint. They are not a requirement for ONNX deployment. Run from the repository root with the appropriate backend virtual environment activated. Start the backend first for tests that call the live API. Expected counts are documented project expectations, not a new test run.
 
 **1. Feature Test Suite (`test_features.py`)** — Validates class score ordering, Grad-CAM hook lifecycle, in-memory PDF generation, and router endpoints.
 
@@ -817,6 +913,12 @@ python backend/evaluate.py --data-dir "<path-to-dataset>"
 python backend/evaluate_model.py
 ```
 
+### ONNX Verification
+
+`backend/compare_onnx.py` compares predictions, intermediate tensors and validation decisions against PyTorch. `backend/compare_gradcam.py` compares analytical heatmaps against autograd heatmaps. These research scripts require both runtimes and the verified checkpoint. `backend/export_onnx.py` regenerates the deployment artifacts from the trained model; back up existing artifacts before exporting.
+
+For a deployment smoke test, open the hosted Swagger UI, submit a public dataset MRI to `/api/v1/predict?include_gradcam=true`, and check the response. Test the PDF endpoint and frontend separately.
+
 ### Model Training (Optional)
 
 To repeat transfer-learning training on a local copy of the dataset:
@@ -833,13 +935,14 @@ The best validation-accuracy checkpoint is saved automatically to `backend/saved
 
 | Problem | Likely Cause | Solution |
 |---|---|---|
-| `FileNotFoundError: Model checkpoint not found` | `resnet50_brain_tumor.pth` not in `backend/saved_models/` | Download from GitHub Releases and place at `backend/saved_models/resnet50_brain_tumor.pth` |
+| Model artifact missing | Incomplete clone or wrong inference engine | Verify all three ONNX files and `INFERENCE_ENGINE=onnx` |
+| Hosted application slow on first request | Render Free cold start | Allow the service to wake up and retry |
 | Backend returns `HTTP 400` for a valid MRI | Image fails a validation check | Ensure it is a standard axial brain MRI with dark scanner perimeter; check for inversion or heavy compression |
 | `API STATUS: OFFLINE` in the frontend | Backend not running or wrong port | Confirm Uvicorn runs at `127.0.0.1:8000`; verify `NEXT_PUBLIC_API_URL` in `frontend/.env.local` |
 | PowerShell script execution blocked | PowerShell `ExecutionPolicy` restriction | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` before activating venv |
 | `ModuleNotFoundError` after `pip install` | Virtual environment not activated | Activate venv before running any Python commands |
 | `npm install` fails or Next.js fails to start | Incompatible Node.js version | Next.js 16 requires Node.js ≥ 20.9.0; use `node -v` to check and upgrade if needed |
-| Grad-CAM returns `null` in response | Exception during backpropagation | Check server logs; Grad-CAM failures are caught safely and do not break the prediction response |
+| Grad-CAM returns `null` in response | Heatmap generation failure | Check server logs; Grad-CAM failures are caught safely and do not break the prediction response |
 
 ---
 
@@ -855,7 +958,8 @@ NeuroScan AI is an academic research and educational demonstration project. The 
 6. **Grad-CAM is Not Tumor Segmentation:** Grad-CAM heatmaps identify regions that influenced the classification decision. They do not produce pixel-level tumor boundary masks and have not been validated against neuroradiological ground truth.
 7. **Limited Classification Scope:** Only four categories are recognized. Rare tumor subtypes (e.g., medulloblastoma, craniopharyngioma, metastatic lesions) are outside the classification scope and may produce incorrect or high-confidence erroneous results.
 8. **No Independent Clinical Validation:** This model has not been evaluated in a clinical setting, validated against pathology-confirmed cases, or reviewed by medical professionals for diagnostic utility.
-9. **Dataset Leakage Not Verified:** Patient-level separation between the Training and Testing directories and the absence of duplicate images across splits have not been independently confirmed. The reported test accuracy should be interpreted with this caveat.
+9. **Free Hosting Constraints:** Idle services can spin down; cloud memory and concurrent throughput have not been independently benchmarked.
+10. **Dataset Leakage Not Verified:** Patient-level separation between the Training and Testing directories and the absence of duplicate images across splits have not been independently confirmed. The reported test accuracy should be interpreted with this caveat.
 
 ---
 
@@ -889,6 +993,10 @@ NeuroScan AI is an academic research and educational demonstration project. The 
 
 7. **Nickparvar, M. (2021).** Brain Tumor MRI Dataset. *Kaggle* (probable dataset source — pending confirmation). https://www.kaggle.com/datasets/masoudnickparvar/brain-tumor-mri-dataset
 
+8. **ONNX.** Open Neural Network Exchange. https://onnx.ai/
+
+9. **ONNX Runtime.** Inference runtime documentation. https://onnxruntime.ai/docs/
+
 ---
 
 ## Medical & Academic Disclaimer
@@ -915,10 +1023,10 @@ GitHub: [@aradhyasharma07](https://github.com/aradhyasharma07)
 ## GitHub Repository
 
 **Suggested repository description:**
-> Full-stack brain tumor MRI classification system using fine-tuned ResNet-50 transfer learning (95.06% test accuracy), Grad-CAM explainability, 4-layer OOD validation, ReportLab PDF reports, FastAPI backend, and Next.js dashboard.
+> Full-stack brain tumor MRI classification system using fine-tuned ResNet-50 transfer learning (95.06% test accuracy), Grad-CAM explainability, 4-layer OOD validation, ReportLab PDF reports, ONNX Runtime, FastAPI backend, and Next.js dashboard deployed on Render.
 
 **Suggested repository topics:**
-`deep-learning` `brain-tumor-detection` `resnet50` `transfer-learning` `grad-cam` `fastapi` `nextjs` `pytorch` `medical-imaging` `explainable-ai` `mri-classification` `computer-vision`
+`deep-learning` `brain-tumor-detection` `resnet50` `transfer-learning` `grad-cam` `fastapi` `nextjs` `pytorch` `medical-imaging` `explainable-ai` `mri-classification` `computer-vision` `onnx` `onnxruntime` `render`
 
 ---
 
